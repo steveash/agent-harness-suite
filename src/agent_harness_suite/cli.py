@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -78,20 +79,57 @@ def run(ctx: click.Context, repo_url: str, harness: tuple[str, ...], scenario: s
     import asyncio
 
     from agent_harness_suite.harnesses import get_harness
+    from agent_harness_suite.metrics import (
+        BenchmarkReport,
+        default_output_paths,
+        render_summary,
+        write_json,
+        write_text_summary,
+    )
     from agent_harness_suite.scenarios import get_scenario
+    from agent_harness_suite.types import RunMetrics, RunResult, RunStatus
 
     sc = get_scenario(scenario)
+    report = BenchmarkReport(
+        metadata={
+            "repo_url": repo_url,
+            "scenario": scenario,
+            "harnesses": list(harness),
+        }
+    )
+
     exit_code = 0
     for h in harness:
         adapter = get_harness(h, settings)
         console.print(f"[bold]--- {h} ---[/bold]")
+        start = time.monotonic()
         try:
             result = asyncio.run(sc.execute(adapter, repo_url, settings))
         except Exception as exc:
+            elapsed = time.monotonic() - start
             console.print(f"[red]Harness '{h}' failed: {exc}[/red]")
+            report.add(RunResult(
+                status=RunStatus.ERROR,
+                metrics=RunMetrics(wall_clock_seconds=elapsed, errors=1),
+                events=[],
+                error_message=str(exc),
+                adapter_name=h,
+                scenario_name=scenario,
+            ))
             exit_code = 1
             continue
+
         _render_repo_to_plan(result)
+        report.add(_result_from_scenario_output(h, scenario, result, time.monotonic() - start))
+
+    report.finalize()
+    render_summary(report, console=console)
+
+    json_path, txt_path = default_output_paths(settings.results_dir, report.started_at)
+    write_json(report, json_path)
+    write_text_summary(report, txt_path)
+    console.print(f"[dim]Wrote results to[/dim] {json_path}")
+    console.print(f"[dim]Wrote summary to[/dim] {txt_path}")
 
     if exit_code:
         sys.exit(exit_code)
@@ -122,6 +160,37 @@ def _render_repo_to_plan(result: dict[str, Any]) -> None:
         f"[bold]Metrics:[/bold] tokens={metrics.get('total_tokens', 0)} "
         f"turns={metrics.get('total_turns', 0)} "
         f"spawned={metrics.get('spawned_agents', 0)}"
+    )
+
+
+def _result_from_scenario_output(
+    adapter_name: str,
+    scenario_name: str,
+    scenario_result: dict[str, Any],
+    wall_clock_seconds: float,
+) -> Any:
+    """Bridge a scenario dict result into a RunResult for the report."""
+    from agent_harness_suite.types import RunMetrics, RunResult, RunStatus
+
+    m = scenario_result.get("metrics") or {}
+    return RunResult(
+        status=RunStatus.SUCCESS,
+        metrics=RunMetrics(
+            wall_clock_seconds=wall_clock_seconds,
+            total_turns=int(m.get("total_turns", 0) or 0),
+            total_input_tokens=int(m.get("total_input_tokens", m.get("total_tokens", 0)) or 0),
+            total_output_tokens=int(m.get("total_output_tokens", 0) or 0),
+            total_agents_spawned=int(m.get("spawned_agents", 0) or 0),
+            tool_calls=int(m.get("tool_calls", 0) or 0),
+            custom={k: v for k, v in m.items() if k not in {
+                "total_turns", "total_tokens", "total_input_tokens",
+                "total_output_tokens", "spawned_agents", "tool_calls",
+            }},
+        ),
+        events=[],
+        output=scenario_result,
+        adapter_name=adapter_name,
+        scenario_name=scenario_name,
     )
 
 
