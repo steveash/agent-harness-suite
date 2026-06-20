@@ -181,30 +181,6 @@ class TestSettingsHarnessFlow:
             == "https://github.com/owner/target"
         )
 
-    async def test_unimplemented_harness_surfaces_as_error_result(
-        self, settings: Settings
-    ) -> None:
-        # Built-in Claude/Copilot harnesses raise NotImplementedError until
-        # ahs-3hn.2 lands; the runner must still produce a structured result.
-        adapter = get_harness("claude", settings)
-        scenario_cfg = ScenarioConfig(
-            name="repo-to-plan",
-            prompt="x",
-            repo_url="https://github.com/example/repo",
-        )
-        runner = BenchmarkRunner()
-        runner.register(adapter)
-        await runner.setup_all()
-        try:
-            results = await runner.run_all([scenario_cfg])
-        finally:
-            await runner.teardown_all()
-
-        assert results[0].status == RunStatus.ERROR
-        assert results[0].error_message is not None
-        assert results[0].metrics.errors == 1
-
-
 # ------------------------------------------------------------------
 # End-to-end: core-adapter protocol through the runner
 # ------------------------------------------------------------------

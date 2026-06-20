@@ -15,7 +15,7 @@ def test_default_settings():
     assert settings.results_dir == Path("./results")
     assert settings.claude.enabled is True
     assert settings.copilot.enabled is True
-    assert settings.claude.model == "claude-sonnet-4-20250514"
+    assert settings.claude.model == "claude-sonnet-4-6"
 
 
 def test_load_settings_no_config():

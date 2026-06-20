@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,7 +24,7 @@ class HarnessConfig(BaseSettings):
 class ClaudeHarnessConfig(HarnessConfig):
     """Claude Agent SDK specific configuration."""
 
-    model: str = "claude-sonnet-4-20250514"
+    model: str = "claude-sonnet-4-6"
 
 
 class CopilotHarnessConfig(HarnessConfig):
@@ -47,8 +47,14 @@ class Settings(BaseSettings):
     )
 
     # API keys (loaded from env, no AHS_ prefix needed)
-    anthropic_api_key: str = ""
-    github_token: str = ""
+    anthropic_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("ANTHROPIC_API_KEY", "AHS_ANTHROPIC_API_KEY"),
+    )
+    github_token: str = Field(
+        default="",
+        validation_alias=AliasChoices("GITHUB_TOKEN", "AHS_GITHUB_TOKEN"),
+    )
 
     # General
     log_level: str = "INFO"
